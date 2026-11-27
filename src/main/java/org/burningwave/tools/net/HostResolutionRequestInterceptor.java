@@ -47,7 +47,26 @@ import java.util.function.Function;
 
 import org.burningwave.core.classes.FieldCriteria;
 
+/**
+ * Intercepts the requests that the JVM makes, through {@link InetAddress}, to resolve host names and IP addresses, and
+ * passes them to a chain of {@link HostResolver}s, which replaces the name service of the JVM:
+ * <pre>{@code
+ * HostResolutionRequestInterceptor.INSTANCE.install(
+ *     new MappedHostResolver(Collections.singletonMap("my.host", "127.0.0.1")),
+ *     DefaultHostResolver.INSTANCE
+ * );
+ * InetAddress address = InetAddress.getByName("my.host");
+ * HostResolutionRequestInterceptor.INSTANCE.uninstall();
+ * }</pre>
+ * The resolvers are queried in order: on JDK 9 and later the addresses found by all of them are returned together and
+ * the host name of an address is the first one found, while on JDK 8, whose {@link InetAddress} has a list of name
+ * services, the first resolver that knows the host name or the address answers. {@link DefaultHostResolver} keeps the
+ * resolution of the JVM available in the chain.
+ */
 public class HostResolutionRequestInterceptor {
+	/**
+	 * The instance of this class.
+	 */
 	public static final HostResolutionRequestInterceptor INSTANCE;
 	private static final Function<HostResolutionRequestInterceptor, Object> proxySupplier;
 	private static final Function<Collection<InetAddress>, Object> getAllAddressesForHostNameResultConverter;
@@ -81,10 +100,29 @@ public class HostResolutionRequestInterceptor {
 
 	private HostResolutionRequestInterceptor() {}
 
+	/**
+	 * Installs a chain of resolvers, as {@link #install(long, long, HostResolver...)} does, waiting for a
+	 * {@link MappedHostResolver} without a time limit and checking it every 250 milliseconds.
+	 *
+	 * @param resolvers the resolvers, in the order in which they are queried
+	 * @return this interceptor
+	 */
 	public HostResolutionRequestInterceptor install(HostResolver... resolvers) {
 		return install(-1, 250, resolvers);
 	}
 
+	/**
+	 * Installs a chain of resolvers in place of the name service of the JVM. If one of the resolvers is a
+	 * {@link MappedHostResolver}, this method then waits until the first of them is ready, see
+	 * {@link MappedHostResolver#isReady(HostResolutionRequestInterceptor)}, checking it at regular intervals. If there
+	 * are no resolvers or one of them is {@code null}, this method throws an {@link IllegalArgumentException}.
+	 *
+	 * @param timeout the maximum time to wait for the {@link MappedHostResolver}, in milliseconds, or a negative number
+	 * to wait without a limit
+	 * @param sleepingTime the time between two checks, in milliseconds
+	 * @param resolvers the resolvers, in the order in which they are queried
+	 * @return this interceptor
+	 */
 	public HostResolutionRequestInterceptor install(long timeout, long sleepingTime, HostResolver... resolvers) {
 		this.resolvers = checkResolvers(resolvers);
 		synchronized (DefaultHostResolver.nameServices) {
@@ -106,6 +144,11 @@ public class HostResolutionRequestInterceptor {
         return this;
     }
 
+	/**
+	 * Restores the name service of the JVM and clears the caches of the resolutions.
+	 *
+	 * @return this interceptor
+	 */
 	public HostResolutionRequestInterceptor uninstall() {
         Object nameServices;
 		if (Collection.class.isAssignableFrom(DefaultHostResolver.nameServiceFieldClass)) {
@@ -120,6 +163,9 @@ public class HostResolutionRequestInterceptor {
         return this;
 	}
 
+	/**
+	 * Clears the caches in which the JVM keeps the addresses resolved and the resolutions that failed.
+	 */
 	public void clearCache() {
 		synchronized (DefaultHostResolver.nameServices) {
 			Methods.invokeDirect(cacheOne, "clear");
@@ -167,6 +213,15 @@ public class HostResolutionRequestInterceptor {
 		return proxies;
 	}
 
+	/**
+	 * Returns the invocation handler of a proxy of the name service of the JVM that passes the requests to a single
+	 * resolver.
+	 *
+	 * @param resolver the resolver
+	 * @param nameService a name service of the JVM, passed to the resolver in the entry {@code nameServices} of the
+	 * arguments of the requests, or {@code null}
+	 * @return the invocation handler
+	 */
 	public InvocationHandler buildOneToOneInvocationHandler(HostResolver resolver, Object nameService) {
 		Function<Object[], Map<String, Object>> argumentMapBuilder =
 			nameService != null ?

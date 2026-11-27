@@ -34,7 +34,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
 
+/**
+ * Converts the IP addresses between their text format and their numeric format, as arrays of bytes.
+ */
 public class IPAddressUtil {
+	/**
+	 * The instance of this class.
+	 */
 	public static final IPAddressUtil INSTANCE;
 
     private static final int IPV4_SIZE = 4;
@@ -47,6 +53,12 @@ public class IPAddressUtil {
 
     private IPAddressUtil() {}
 
+    /**
+     * Converts an IPv4 or IPv6 address from its text format to its bytes.
+     *
+     * @param ip the address in text format
+     * @return the 4 or 16 bytes of the address, or {@code null} if the text is not a valid address
+     */
     public byte[] textToNumericFormat(String ip) {
     	byte[] address = textToNumericFormatV4(ip);
     	if (address != null) {
@@ -55,6 +67,13 @@ public class IPAddressUtil {
     	return textToNumericFormatV6(ip);
     }
 
+    /**
+     * Converts an IPv4 or IPv6 address from its bytes to its text format. If the array does not have 4 or 16 bytes,
+     * this method throws an {@link IllegalArgumentException}.
+     *
+     * @param address the 4 or 16 bytes of the address
+     * @return the address in text format
+     */
     public String numericToTextFormat(byte[] address) {
     	if (address.length == IPV4_SIZE) {
     		return numericToTextFormatV4(address);

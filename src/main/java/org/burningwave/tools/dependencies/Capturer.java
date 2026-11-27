@@ -56,8 +56,31 @@ import org.burningwave.core.concurrent.QueuedTaskExecutor.Task;
 import org.burningwave.core.function.TriConsumer;
 import org.burningwave.core.io.FileSystemItem;
 
+/**
+ * Captures the dependencies of an application, that is the classes and the resources that it actually uses: it runs the
+ * {@code main} method of a class through a {@link Sniffer}, which loads the classes and the resources from the given
+ * class paths and records each one that the application requests, and it can store them in a folder, together with a
+ * script that runs the application with only those dependencies:
+ * <pre>{@code
+ * Capturer.Result result = Capturer.getInstance().captureAndStore(
+ *     "com.example.Main",
+ *     Arrays.asList(System.getProperty("java.class.path").split(File.pathSeparator)),
+ *     "C:/dependencies",
+ *     true,
+ *     0L
+ * );
+ * result.waitForTaskEnding();
+ * }</pre>
+ * The capture runs in background: {@link Result#waitForTaskEnding()} waits for its end.
+ */
 public class Capturer implements Component {
+	/**
+	 * The folder, inside the destination of the dependencies, where the classes of Burningwave are stored.
+	 */
 	protected static final String BURNINGWAVE_CLASSES_RELATIVE_DESTINATION_PATH = "[org.burningwave]";
+	/**
+	 * The folder, inside the destination of the dependencies, where the classes of ToolFactory are stored.
+	 */
 	protected static final String TOOLFACTORY_CLASSES_RELATIVE_DESTINATION_PATH = "[io.github.toolfactory]";
 	ByteCodeHunter byteCodeHunter;
 
@@ -65,14 +88,39 @@ public class Capturer implements Component {
 		this.byteCodeHunter = byteCodeHunter;
 	}
 
+	/**
+	 * Creates a capturer that uses the byte code hunter of a component supplier of Burningwave Core.
+	 *
+	 * @param componentSupplier the component supplier
+	 * @return the new capturer
+	 */
 	public static Capturer create(ComponentSupplier componentSupplier) {
 		return new Capturer(componentSupplier.getByteCodeHunter());
 	}
 
+	/**
+	 * Returns the capturer created with the component container of Burningwave Core, see
+	 * {@link ComponentContainer#getInstance()}.
+	 *
+	 * @return the capturer
+	 */
 	public static Capturer getInstance() {
 		return Holder.getCapturerInstance();
 	}
 
+	/**
+	 * Captures the dependencies of an application by running the {@code main} method of a class without arguments: see
+	 * {@link #capture(String, String[], Collection, TriConsumer, boolean, Long)}.
+	 *
+	 * @param mainClassName the name of the class whose {@code main} method starts the application
+	 * @param baseClassPaths the class paths from which the classes and the resources are loaded
+	 * @param resourceConsumer the consumer of each class and resource found, which receives its absolute path, its path
+	 * relative to its class path and its content
+	 * @param includeMainClass {@code true} to include the main class among the classes found
+	 * @param continueToCaptureAfterSimulatorClassEndExecutionFor the time, in milliseconds, for which the capture goes
+	 * on after the {@code main} method ends, or {@code null}
+	 * @return the result, which is filled while the capture goes on
+	 */
 	public Result capture(String mainClassName, Collection<String> baseClassPaths,
 			TriConsumer<String, String, ByteBuffer> resourceConsumer, boolean includeMainClass,
 			Long continueToCaptureAfterSimulatorClassEndExecutionFor) {
@@ -80,6 +128,25 @@ public class Capturer implements Component {
 				continueToCaptureAfterSimulatorClassEndExecutionFor);
 	}
 
+	/**
+	 * Captures the dependencies of an application. In background, it loads the main class through a {@link Sniffer}
+	 * that loads the classes and the resources from the base class paths, runs its {@code main} method and records each
+	 * class and each resource that the application requests, passing its content to a consumer. After the {@code main}
+	 * method ends, the capture can go on for a given time, for the classes and the resources that other threads request
+	 * later. At the end it writes, in the folder returned by {@link Result#getStore()}, a script that runs the
+	 * application: since only {@link #captureAndStore(String, String[], Collection, String, boolean, Long)} sets that
+	 * folder, this method is meant to be called through it.
+	 *
+	 * @param mainClassName the name of the class whose {@code main} method starts the application
+	 * @param mainMethodAruments the arguments of the {@code main} method
+	 * @param baseClassPaths the class paths from which the classes and the resources are loaded
+	 * @param resourceConsumer the consumer of each class and resource found, which receives its absolute path, its path
+	 * relative to its class path and its content
+	 * @param includeMainClass {@code true} to include the main class among the classes found
+	 * @param continueToCaptureAfterSimulatorClassEndExecutionFor the time, in milliseconds, for which the capture goes
+	 * on after the {@code main} method ends, or {@code null}
+	 * @return the result, which is filled while the capture goes on
+	 */
 	@SuppressWarnings("resource")
 	public Result capture(String mainClassName, String[] mainMethodAruments, Collection<String> baseClassPaths,
 			TriConsumer<String, String, ByteBuffer> resourceConsumer, boolean includeMainClass,
@@ -120,12 +187,43 @@ public class Capturer implements Component {
 		return result;
 	}
 
+	/**
+	 * Captures the dependencies of an application by running the {@code main} method of a class without arguments, and
+	 * stores them in a folder: see {@link #captureAndStore(String, String[], Collection, String, boolean, Long)}.
+	 *
+	 * @param mainClassName the name of the class whose {@code main} method starts the application
+	 * @param baseClassPaths the class paths from which the classes and the resources are loaded
+	 * @param destinationPath the folder where the dependencies are stored
+	 * @param includeMainClass {@code true} to include the main class among the classes found
+	 * @param continueToCaptureAfterSimulatorClassEndExecutionFor the time, in milliseconds, for which the capture goes
+	 * on after the {@code main} method ends, or {@code null}
+	 * @return the result, whose store is the folder
+	 */
 	public Result captureAndStore(String mainClassName, Collection<String> baseClassPaths, String destinationPath,
 			boolean includeMainClass, Long continueToCaptureAfterSimulatorClassEndExecutionFor) {
 		return captureAndStore(mainClassName, new String[0], baseClassPaths, destinationPath, includeMainClass,
 				continueToCaptureAfterSimulatorClassEndExecutionFor);
 	}
 
+	/**
+	 * Captures the dependencies of an application, as
+	 * {@link #capture(String, String[], Collection, TriConsumer, boolean, Long)} does, and stores them in a folder. The
+	 * classes of Burningwave and of ToolFactory go to the folders
+	 * {@link #BURNINGWAVE_CLASSES_RELATIVE_DESTINATION_PATH} and
+	 * {@link #TOOLFACTORY_CLASSES_RELATIVE_DESTINATION_PATH}, the other classes and resources go to folders named after
+	 * their class paths, while the ones of the JDK are not stored; the files that already exist are not overwritten. At
+	 * the end, the folder also contains a script, {@code executor-<id>.cmd} on Windows and {@code executor-<id>.sh} on
+	 * the other systems, that runs the application with the stored dependencies.
+	 *
+	 * @param mainClassName the name of the class whose {@code main} method starts the application
+	 * @param mainMethodAruments the arguments of the {@code main} method
+	 * @param baseClassPaths the class paths from which the classes and the resources are loaded
+	 * @param destinationPath the folder where the dependencies are stored
+	 * @param includeMainClass {@code true} to include the main class among the classes found
+	 * @param continueToCaptureAfterSimulatorClassEndExecutionFor the time, in milliseconds, for which the capture goes
+	 * on after the {@code main} method ends, or {@code null}
+	 * @return the result, whose store is the folder
+	 */
 	public Result captureAndStore(String mainClassName, String[] mainMethodAruments, Collection<String> baseClassPaths,
 			String destinationPath, boolean includeMainClass,
 			Long continueToCaptureAfterSimulatorClassEndExecutionFor) {
@@ -236,6 +334,10 @@ public class Capturer implements Component {
 		return newValues;
 	}
 
+	/**
+	 * The result of a capture: the classes and the resources found so far, the task that runs the capture and the
+	 * folder where the dependencies are stored. Closing it aborts the capture and releases what it found.
+	 */
 	public static class Result implements Component {
 		QueuedTaskExecutor.Task findingTask;
 		Collection<FileSystemItem> resources;
@@ -247,6 +349,11 @@ public class Capturer implements Component {
 			this.resources = new CopyOnWriteArrayList<>();
 		}
 
+		/**
+		 * Adds a resource to the resources found.
+		 *
+		 * @param fileSystemItem the resource
+		 */
 		public void putResource(FileSystemItem fileSystemItem) {
 			resources.add(fileSystemItem);
 		}
@@ -256,34 +363,72 @@ public class Capturer implements Component {
 			return javaClass;
 		}
 
+		/**
+		 * Returns the classes found so far.
+		 *
+		 * @return the classes
+		 */
 		public Collection<JavaClass> getJavaClasses() {
 			return javaClasses;
 		}
 
+		/**
+		 * Returns the resources found so far.
+		 *
+		 * @return the resources
+		 */
 		public Collection<FileSystemItem> getResources() {
 			return resources;
 		}
 
+		/**
+		 * Returns the first class found that matches a predicate.
+		 *
+		 * @param predicate the predicate
+		 * @return the class, or {@code null} if no class matches
+		 */
 		public JavaClass getJavaClass(Predicate<JavaClass> predicate) {
 			return getJavaClasses().stream().filter(predicate).findFirst().orElseGet(() -> null);
 		}
 
+		/**
+		 * Returns the resources found that match a predicate.
+		 *
+		 * @param predicate the predicate
+		 * @return the resources
+		 */
 		public Collection<FileSystemItem> getResources(Predicate<FileSystemItem> predicate) {
 			return getResources().stream().filter(predicate).collect(Collectors.toSet());
 		}
 
+		/**
+		 * Returns the task that runs the capture.
+		 *
+		 * @return the task
+		 */
 		public Task getFindingTask() {
 			return this.findingTask;
 		}
 
+		/**
+		 * Waits for the end of the capture.
+		 */
 		public void waitForTaskEnding() {
 			findingTask.waitForFinish();
 		}
 
+		/**
+		 * Returns the folder where the dependencies are stored.
+		 *
+		 * @return the folder, or {@code null} if the result does not come from a {@code captureAndStore} method
+		 */
 		public FileSystemItem getStore() {
 			return store;
 		}
 
+		/**
+		 * Aborts the capture and releases the classes and the resources found.
+		 */
 		@Override
 		public void close() {
 			findingTask.abort();

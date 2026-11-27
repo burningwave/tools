@@ -56,6 +56,13 @@ import org.burningwave.core.function.ThrowingBiFunction;
 import org.burningwave.core.function.TriConsumer;
 import org.burningwave.core.io.FileSystemItem;
 
+/**
+ * A class loader that loads the classes and the resources from a set of class paths, scanned when it is initialized,
+ * and records each class and each resource that is requested, passing its content to a consumer: {@link Capturer} uses
+ * it to find the dependencies of an application. It can become the context class loader of the current thread or, as
+ * master class loader, the parent of the context class loader, which then defines the classes of Burningwave and of
+ * ToolFactory.
+ */
 public class Sniffer extends MemoryClassLoader {
 	private Function<JavaClass, Boolean> javaClassFilterAndAdder;
 	private Function<FileSystemItem, Boolean> resourceFilterAndAdder;
@@ -70,6 +77,12 @@ public class Sniffer extends MemoryClassLoader {
 	ThrowingBiFunction<String, Boolean, Class<?>, ClassNotFoundException> classLoadingFunction;
 	private Collection<Task> tasksInExecution;
 
+	/**
+	 * Creates the class loader, which must be initialized through
+	 * {@link #init(boolean, Collection, Function, Function, TriConsumer)} before it is used.
+	 *
+	 * @param parent the parent class loader, or {@code null}
+	 */
 	public Sniffer(ClassLoader parent) {
 		super(parent);
 	}
@@ -78,6 +91,22 @@ public class Sniffer extends MemoryClassLoader {
 		ClassLoader.registerAsParallelCapable();
 	}
 
+	/**
+	 * Initializes the class loader: it scans the class paths, loading in memory the byte code of all the classes found,
+	 * and becomes either the context class loader of the current thread or, as master class loader, the parent of the
+	 * context class loader.
+	 *
+	 * @param useAsMasterClassLoader {@code true} to become the parent of the context class loader of the current
+	 * thread, {@code false} to replace it
+	 * @param baseClassPaths the class paths to scan
+	 * @param javaClassAdder the function that receives each class requested and tells whether to pass it to the
+	 * consumer
+	 * @param resourceAdder the function that receives each resource requested and tells whether to pass it to the
+	 * consumer
+	 * @param resourcesConsumer the consumer of the classes and of the resources, which receives the absolute path, the
+	 * path relative to the class path and the content
+	 * @return this class loader
+	 */
 	protected Sniffer init(boolean useAsMasterClassLoader, Collection<String> baseClassPaths,
 			Function<JavaClass, Boolean> javaClassAdder, Function<FileSystemItem, Boolean> resourceAdder,
 			TriConsumer<String, String, ByteBuffer> resourcesConsumer) {
@@ -120,6 +149,12 @@ public class Sniffer extends MemoryClassLoader {
 		return this;
 	}
 
+	/**
+	 * Adds the byte code of a class that this class loader can define.
+	 *
+	 * @param className the name of the class
+	 * @param byteCode the byte code
+	 */
 	@Override
 	public synchronized void addByteCode(String className, ByteBuffer byteCode) {
 		super.addByteCode(className, byteCode);
@@ -150,10 +185,21 @@ public class Sniffer extends MemoryClassLoader {
 		}
 	}
 
+	/**
+	 * Records a class that has been requested: see {@link #consumeClasses(Collection)}.
+	 *
+	 * @param className the name of the class
+	 */
 	protected void consumeClass(String className) {
 		consumeClasses(Arrays.asList(className));
 	}
 
+	/**
+	 * Records some classes that have been requested: each one found in the class paths that passes the filter of the
+	 * classes is passed, in background, to the consumer.
+	 *
+	 * @param currentNotFoundClasses the names of the classes
+	 */
 	public void consumeClasses(Collection<String> currentNotFoundClasses) {
 		for (Map.Entry<String, JavaClass> entry : javaClasses.entrySet()) {
 			if (currentNotFoundClasses.contains(entry.getValue().getName())) {
@@ -181,6 +227,14 @@ public class Sniffer extends MemoryClassLoader {
 		}
 	}
 
+	/**
+	 * Records a resource that has been requested: each resource of the class paths whose path ends with the given one
+	 * is returned and, if it passes the filter of the resources, passed in background to the consumer.
+	 *
+	 * @param relativePath the path of the resource
+	 * @param breakWhenFound {@code true} to stop at the first resource found
+	 * @return the resources found
+	 */
 	protected Collection<FileSystemItem> consumeResource(String relativePath, boolean breakWhenFound) {
 		Set<FileSystemItem> founds = new LinkedHashSet<>();
 		if (Strings.isNotEmpty(relativePath)) {
@@ -205,12 +259,27 @@ public class Sniffer extends MemoryClassLoader {
 		return founds;
 	}
 
+	/**
+	 * Adds the byte code of a class that has already been loaded, as the base class does, and records the class.
+	 *
+	 * @param className the name of the class
+	 * @param byteCode the byte code
+	 */
 	@Override
 	public void addLoadedByteCode(String className, ByteBuffer byteCode) {
 		super.addLoadedByteCode(className, byteCode);
 		consumeClass(className);
 	}
 
+	/**
+	 * Loads a class, in the way set by {@link #init(boolean, Collection, Function, Function, TriConsumer)}, and records
+	 * it.
+	 *
+	 * @param className the name of the class
+	 * @param resolve {@code true} to resolve the class
+	 * @return the class
+	 * @throws ClassNotFoundException if the class is not found
+	 */
 	@Override
 	protected Class<?> loadClass(String className, boolean resolve) throws ClassNotFoundException {
 		Class<?> cls = classLoadingFunction.apply(className, resolve);
@@ -218,12 +287,26 @@ public class Sniffer extends MemoryClassLoader {
 		return cls;
 	}
 
+	/**
+	 * Loads a class and records it, as {@link #loadClass(String, boolean)} does, from outside this class loader.
+	 *
+	 * @param className the name of the class
+	 * @param resolve {@code true} to resolve the class
+	 * @return the class
+	 * @throws ClassNotFoundException if the class is not found
+	 */
 	public Class<?> _loadClass(String className, boolean resolve) throws ClassNotFoundException {
 		Class<?> cls = classLoadingFunction.apply(className, resolve);
 		consumeClass(className);
 		return cls;
 	}
 
+	/**
+	 * Returns the first resource with a given path in the class paths, and records it.
+	 *
+	 * @param name the path of the resource
+	 * @return the URL of the resource, or {@code null} if it is not found
+	 */
 	@Override
 	public URL getResource(String name) {
 		Enumeration<URL> urls = getResources(name, true);
@@ -233,6 +316,13 @@ public class Sniffer extends MemoryClassLoader {
 		return null;
 	}
 
+	/**
+	 * Returns all the resources with a given path in the class paths, and records them.
+	 *
+	 * @param name the path of the resources
+	 * @return the URLs of the resources
+	 * @throws IOException never: this implementation does not throw it
+	 */
 	@Override
 	public Enumeration<URL> getResources(String name) throws IOException {
 		return getResources(name, false);
@@ -245,6 +335,13 @@ public class Sniffer extends MemoryClassLoader {
 		}).collect(Collectors.toSet()));
 	}
 
+	/**
+	 * Returns the content of the first resource with a given path in the class paths, and records it; if there is no
+	 * such resource, it returns the byte code of the class with that path, if this class loader holds it.
+	 *
+	 * @param name the path of the resource
+	 * @return the content, or {@code null} if it is not found
+	 */
 	@Override
 	public InputStream getResourceAsStream(String name) {
 		FileSystemItem fileSystemItem = consumeResource(name, true).stream().findFirst().orElseGet(() -> null);
@@ -255,6 +352,11 @@ public class Sniffer extends MemoryClassLoader {
 		}
 	}
 
+	/**
+	 * Waits for the classes and the resources to be passed to the consumer, restores the context class loader of the
+	 * current thread and, for a master class loader, the original parent of the context class loader, and releases the
+	 * resources.
+	 */
 	@Override
 	public void close() {
 		closeResources(() -> tasksInExecution == null, task -> {

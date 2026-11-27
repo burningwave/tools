@@ -65,6 +65,22 @@ import org.burningwave.core.function.TriConsumer;
 import org.burningwave.core.io.FileSystemItem;
 import org.burningwave.core.io.PathHelper;
 
+/**
+ * A {@link Capturer} that captures the dependencies of an application in two passes: the first one runs the application
+ * in this JVM, as {@link Capturer} does, and stores what it finds; the second one runs it again in a new JVM, whose
+ * class path is made of the dependencies found by the first pass, to find the ones that are still missing and add them
+ * to the store. The classes and the resources of the result are read from the store:
+ * <pre>{@code
+ * Capturer.Result result = TwoPassCapturer.getInstance().captureAndStore(
+ *     "com.example.Main",
+ *     Arrays.asList(System.getProperty("java.class.path").split(File.pathSeparator)),
+ *     "C:/dependencies",
+ *     true,
+ *     0L
+ * );
+ * result.waitForTaskEnding();
+ * }</pre>
+ */
 public class TwoPassCapturer extends Capturer {
 	ClassPathHunter classPathHunter;
 	PathHelper pathHelper;
@@ -75,15 +91,46 @@ public class TwoPassCapturer extends Capturer {
 		this.classPathHunter = classPathHunter;
 	}
 
+	/**
+	 * Creates a two-pass capturer that uses the path helper, the byte code hunter and the class path hunter of a
+	 * component supplier of Burningwave Core.
+	 *
+	 * @param componentSupplier the component supplier
+	 * @return the new capturer
+	 */
 	public static TwoPassCapturer create(ComponentSupplier componentSupplier) {
 		return new TwoPassCapturer(componentSupplier.getPathHelper(), componentSupplier.getByteCodeHunter(),
 				componentSupplier.getClassPathHunter());
 	}
 
+	/**
+	 * Returns the two-pass capturer created with the component container of Burningwave Core, see
+	 * {@link ComponentContainer#getInstance()}.
+	 *
+	 * @return the capturer
+	 */
 	public static TwoPassCapturer getInstance() {
 		return Holder.getCapturerInstance();
 	}
 
+	/**
+	 * Captures the dependencies of an application in two passes: the first one as
+	 * {@link Capturer#capture(String, String[], Collection, TriConsumer, boolean, Long)} does, the second one in a new
+	 * JVM, see the description of the class. The second pass reads and writes the folder returned by
+	 * {@link Capturer.Result#getStore()}, so this method is meant to be called through
+	 * {@link #captureAndStore(String, String[], Collection, String, boolean, Long)}. If the main class must not be
+	 * included, its class files are removed from the store at the end.
+	 *
+	 * @param mainClassName the name of the class whose {@code main} method starts the application
+	 * @param mainMethodAruments the arguments of the {@code main} method
+	 * @param baseClassPaths the class paths from which the classes and the resources are loaded
+	 * @param resourceConsumer the consumer of each class and resource found, which receives its absolute path, its path
+	 * relative to its class path and its content
+	 * @param includeMainClass {@code true} to include the main class among the classes found
+	 * @param continueToCaptureAfterSimulatorClassEndExecutionFor the time, in milliseconds, for which each pass goes on
+	 * after the {@code main} method ends, or {@code null}
+	 * @return the result, whose classes and resources are read from the store
+	 */
 	@Override
 	public Result capture(String mainClassName, String[] mainMethodAruments, Collection<String> baseClassPaths,
 			TriConsumer<String, String, ByteBuffer> resourceConsumer, boolean includeMainClass,

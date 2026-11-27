@@ -51,8 +51,17 @@ import org.burningwave.core.classes.MethodCriteria;
 
 import io.github.toolfactory.jvm.function.InitializeException;
 
+/**
+ * A {@link HostResolver} that resolves the host names and the addresses through the name services that the JVM had
+ * before {@link HostResolutionRequestInterceptor} replaced them, so that a chain of resolvers can keep the default
+ * resolution. The name services are taken, when this class is initialized, from the internal fields of
+ * {@link InetAddress}, whose names depend on the version of the JDK.
+ */
 @SuppressWarnings("unchecked")
 public class DefaultHostResolver implements HostResolver {
+	/**
+	 * The instance of this class.
+	 */
 	public final static HostResolver INSTANCE;
 	static final Class<?> inetAddressClass;
 	static final Field nameServiceField;
@@ -105,6 +114,10 @@ public class DefaultHostResolver implements HostResolver {
 		INSTANCE = new DefaultHostResolver();
 	}
 
+	/**
+	 * Creates the resolver: since all the instances use the same name services of the JVM, {@link #INSTANCE} can be
+	 * used instead.
+	 */
 	public DefaultHostResolver() {}
 
 	private static Class<?> getNameServiceFieldClass(Field nameServiceField) {
@@ -133,6 +146,13 @@ public class DefaultHostResolver implements HostResolver {
         return nameServices;
 	}
 
+	/**
+	 * Returns the addresses of the host name of a request found by the name services of the JVM, or by the ones in the
+	 * entry {@code nameServices} of the arguments, if present.
+	 *
+	 * @param argumentMap the arguments of the request
+	 * @return the addresses
+	 */
 	@Override
 	public Collection<InetAddress> getAllAddressesForHostName(Map<String, Object> argumentMap) {
 		Object[] arguments = getMethodArguments(argumentMap);
@@ -158,6 +178,13 @@ public class DefaultHostResolver implements HostResolver {
 		return addresses;
 	}
 
+	/**
+	 * Returns the host names of the address of a request found by the name services of the JVM, or by the ones in the
+	 * entry {@code nameServices} of the arguments, if present.
+	 *
+	 * @param argumentMap the arguments of the request
+	 * @return the host names
+	 */
 	@Override
 	public Collection<String> getAllHostNamesForHostAddress(Map<String, Object> argumentMap) {
 		Object[] arguments = getMethodArguments(argumentMap);
@@ -183,6 +210,14 @@ public class DefaultHostResolver implements HostResolver {
 		return hostNames;
 	}
 
+	/**
+	 * Passes a request to the name services of the JVM.
+	 *
+	 * @param method the method of the name service
+	 * @param arguments the arguments of the method
+	 * @return the first result that is not {@code null}, or {@code null}
+	 * @throws Throwable if the request fails
+	 */
 	@Override
 	public Object handle(Method method, Object... arguments) throws Throwable {
 		for (Object nameService : nameServices) {

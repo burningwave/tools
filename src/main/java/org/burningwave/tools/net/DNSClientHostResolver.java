@@ -57,8 +57,22 @@ import java.util.function.Supplier;
 import org.burningwave.core.function.ThrowingBiFunction;
 
 
+/**
+ * A {@link HostResolver} that resolves the host names and the addresses by querying a DNS server through UDP: by
+ * default it asks for the IPv4 addresses, records of type A, and for the IPv6 addresses, records of type AAAA, of a
+ * host name, and for the host names of an address through a reverse lookup, records of type PTR.
+ * <pre>{@code
+ * HostResolutionRequestInterceptor.INSTANCE.install(
+ *     new DNSClientHostResolver("1.1.1.1"),
+ *     DefaultHostResolver.INSTANCE
+ * );
+ * }</pre>
+ */
 @SuppressWarnings("unchecked")
 public class DNSClientHostResolver implements HostResolver {
+	/**
+	 * The default port of the DNS servers, 53.
+	 */
 	public final static int DEFAULT_PORT;
 
 	private static final String IPV6_DOMAIN;
@@ -67,7 +81,15 @@ public class DNSClientHostResolver implements HostResolver {
 	private static final short RECORD_TYPE_PTR;
 	private static final short RECORD_TYPE_AAAA;
 
+	/**
+	 * Sends to the DNS server of a resolver the request for the IPv4 addresses, records of type A, of a host name, and
+	 * returns the response.
+	 */
 	public static final ThrowingBiFunction<DNSClientHostResolver, String, byte[], IOException> IPV4_RETRIEVER;
+	/**
+	 * Sends to the DNS server of a resolver the request for the IPv6 addresses, records of type AAAA, of a host name,
+	 * and returns the response.
+	 */
 	public static final ThrowingBiFunction<DNSClientHostResolver, String, byte[], IOException> IPV6_RETRIEVER;
 
 	static {
@@ -94,18 +116,52 @@ public class DNSClientHostResolver implements HostResolver {
 	private InetAddress dNSServerIP;
 	private int dNSServerPort;
 
+	/**
+	 * Creates a resolver that asks a DNS server, on the default port, for the IPv4 and the IPv6 addresses. If the
+	 * address of the server cannot be resolved, this constructor throws an {@link UnknownHostException}, even though it
+	 * does not declare it.
+	 *
+	 * @param dNSServerIP the address of the DNS server
+	 */
 	public DNSClientHostResolver(String dNSServerIP) {
 		this(dNSServerIP, DEFAULT_PORT, IPV4_RETRIEVER, IPV6_RETRIEVER);
 	}
 
+	/**
+	 * Creates a resolver that asks a DNS server for the IPv4 and the IPv6 addresses. If the address of the server
+	 * cannot be resolved, this constructor throws an {@link UnknownHostException}, even though it does not declare it.
+	 *
+	 * @param dNSServerIP the address of the DNS server
+	 * @param dNSServerPort the port of the DNS server
+	 */
 	public DNSClientHostResolver(String dNSServerIP, int dNSServerPort) {
 		this(dNSServerIP, dNSServerPort, IPV4_RETRIEVER, IPV6_RETRIEVER);
 	}
 
+	/**
+	 * Creates a resolver that asks a DNS server, on the default port, for the addresses of a host name through the
+	 * given senders of requests, such as {@link #IPV4_RETRIEVER} and {@link #IPV6_RETRIEVER}. If the address of the
+	 * server cannot be resolved, this constructor throws an {@link UnknownHostException}, even though it does not
+	 * declare it.
+	 *
+	 * @param dNSServerIP the address of the DNS server
+	 * @param resolveHostForNameRequestSenders the senders of the requests for the addresses of a host name: without
+	 * senders, both the IPv4 and the IPv6 addresses are requested
+	 */
 	public DNSClientHostResolver(String dNSServerIP, ThrowingBiFunction<DNSClientHostResolver, String, byte[], IOException>... resolveHostForNameRequestSenders) {
 		this(dNSServerIP, DEFAULT_PORT, resolveHostForNameRequestSenders);
 	}
 
+	/**
+	 * Creates a resolver that asks a DNS server for the addresses of a host name through the given senders of requests,
+	 * such as {@link #IPV4_RETRIEVER} and {@link #IPV6_RETRIEVER}. If the address of the server cannot be resolved,
+	 * this constructor throws an {@link UnknownHostException}, even though it does not declare it.
+	 *
+	 * @param dNSServerIP the address of the DNS server
+	 * @param dNSServerPort the port of the DNS server
+	 * @param resolveHostForNameRequestSenders the senders of the requests for the addresses of a host name: without
+	 * senders, both the IPv4 and the IPv6 addresses are requested
+	 */
 	public DNSClientHostResolver(String dNSServerIP, int dNSServerPort, ThrowingBiFunction<DNSClientHostResolver, String, byte[], IOException>... resolveHostForNameRequestSenders) {
 		try {
 			this.dNSServerIP = InetAddress.getByName(dNSServerIP);
@@ -118,6 +174,14 @@ public class DNSClientHostResolver implements HostResolver {
 			new ThrowingBiFunction[] {IPV4_RETRIEVER, IPV6_RETRIEVER};
 	}
 
+	/**
+	 * Creates a resolver for each DNS server of a configuration, whose entries have the key {@code ip}, with the
+	 * address of the server, the optional key {@code port}, with its port, and the key {@code ipTypeToSearchFor}, with
+	 * the list of the types of addresses to ask for, {@code IPv4} or {@code IPv6}.
+	 *
+	 * @param configuration the supplier of the configuration
+	 * @return the resolvers
+	 */
 	public static Collection<DNSClientHostResolver> newInstances(Supplier<Collection<Map<String, Object>>> configuration) {
 		Collection<DNSClientHostResolver> dNSClientHostResolvers = new ArrayList<>();
 		configuration.get().stream().forEach(serverMap ->
@@ -134,11 +198,24 @@ public class DNSClientHostResolver implements HostResolver {
 		return dNSClientHostResolvers;
 	}
 
+	/**
+	 * Returns the addresses of the host name of a request: see {@link #resolveHostForName(String)}.
+	 *
+	 * @param argumentMap the arguments of the request
+	 * @return the addresses
+	 */
 	@Override
 	public Collection<InetAddress> getAllAddressesForHostName(Map<String, Object> argumentMap) {
 		return resolveHostForName((String)getMethodArguments(argumentMap)[0]);
 	}
 
+	/**
+	 * Asks the DNS server for the addresses of a host name, through each sender of requests. If a request fails, this
+	 * method throws its exception, even though it does not declare it.
+	 *
+	 * @param hostName the host name
+	 * @return the addresses
+	 */
 	public Collection<InetAddress> resolveHostForName(String hostName) {
 		try {
 			Collection<InetAddress> addresses = new ArrayList<>();
@@ -283,15 +360,35 @@ public class DNSClientHostResolver implements HostResolver {
 	}
 
 
+	/**
+	 * Returns the host names of the address of a request: see {@link #resolveHostForAddress(byte[])}.
+	 *
+	 * @param argumentMap the arguments of the request
+	 * @return the host names
+	 */
 	@Override
 	public Collection<String> getAllHostNamesForHostAddress(Map<String, Object> argumentMap) {
 		return resolveHostForAddress((byte[])getMethodArguments(argumentMap)[0]);
 	}
 
+	/**
+	 * Asks the DNS server for the host names of an IP address in text format: see
+	 * {@link #resolveHostForAddress(byte[])}.
+	 *
+	 * @param iPAddress the IP address
+	 * @return the host names
+	 */
 	public Collection<String> resolveHostForAddress(String iPAddress) {
 		return resolveHostForAddress(IPAddressUtil.INSTANCE.textToNumericFormat(iPAddress));
 	}
 
+	/**
+	 * Asks the DNS server for the host names of an IP address through a reverse lookup, records of type PTR. If the
+	 * request fails, this method throws its exception, even though it does not declare it.
+	 *
+	 * @param iPAddressAsBytes the IP address, 4 bytes for IPv4 or 16 for IPv6
+	 * @return the host names
+	 */
 	public Collection<String> resolveHostForAddress(byte[] iPAddressAsBytes) {
 		Map<byte[], String> iPToDomainMap = new LinkedHashMap<>();
 		try {
