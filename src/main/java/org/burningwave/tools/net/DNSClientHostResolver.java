@@ -30,6 +30,8 @@ package org.burningwave.tools.net;
 
 import static org.burningwave.core.assembler.StaticComponentContainer.Driver;
 import static org.burningwave.core.assembler.StaticComponentContainer.Fields;
+import static org.burningwave.core.assembler.StaticComponentContainer.GlobalProperties;
+import static org.burningwave.core.assembler.StaticComponentContainer.IterableObjectHelper;
 import static org.burningwave.core.assembler.StaticComponentContainer.Strings;
 
 import java.io.ByteArrayInputStream;
@@ -47,6 +49,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -55,6 +59,7 @@ import java.util.Random;
 import java.util.function.Supplier;
 
 import org.burningwave.core.function.ThrowingBiFunction;
+import org.burningwave.core.iterable.IterableObjectHelper.ResolveConfig;
 
 
 /**
@@ -67,9 +72,46 @@ import org.burningwave.core.function.ThrowingBiFunction;
  *     DefaultHostResolver.INSTANCE
  * );
  * }</pre>
+ * Each request waits for the response of the server for at most the time, in milliseconds, set by the property
+ * {@code dns-client-host-resolver.default-timeout}, by default 10000, or 0 to wait without a limit: when the time
+ * expires, the request fails with a {@link java.net.SocketTimeoutException}, like any other I/O error.
  */
 @SuppressWarnings("unchecked")
 public class DNSClientHostResolver implements HostResolver {
+
+	/**
+	 * The configuration of the resolvers.
+	 */
+	public static abstract class Configuration {
+
+		/**
+		 * The keys of the configuration properties of the resolvers.
+		 */
+		public static abstract class Key {
+
+			static final String DEFAULT_TIMEOUT = "dns-client-host-resolver.default-timeout";
+
+			private Key() {}
+
+		}
+
+		/**
+		 * The default values of the configuration properties of the resolvers.
+		 */
+		public final static Map<String, Object> DEFAULT_VALUES;
+
+		static {
+			Map<String, Object> defaultValues = new HashMap<>();
+
+			defaultValues.put(Key.DEFAULT_TIMEOUT, "10000");
+
+			DEFAULT_VALUES = Collections.unmodifiableMap(defaultValues);
+		}
+
+		private Configuration() {}
+
+	}
+
 	/**
 	 * The default port of the DNS servers, 53.
 	 */
@@ -236,6 +278,16 @@ public class DNSClientHostResolver implements HostResolver {
 		}
 	}
 
+	private static int getDefaultTimeout() {
+		return Integer.valueOf(
+			IterableObjectHelper.resolveStringValue(
+				ResolveConfig.forNamedKey(Configuration.Key.DEFAULT_TIMEOUT)
+				.on(GlobalProperties)
+				.withDefaultValues(Configuration.DEFAULT_VALUES)
+			)
+		);
+	}
+
 	private byte[] sendRequest(String hostName, int recordType) throws IOException {
 		short ID = (short)requestIdGenerator.nextInt(32767);
 		try (
@@ -272,6 +324,7 @@ public class DNSClientHostResolver implements HostResolver {
 			DatagramPacket packet;
 			byte[] response;
 			try (DatagramSocket socket = new DatagramSocket()){
+			    socket.setSoTimeout(getDefaultTimeout());
 			    DatagramPacket dnsReqPacket = new DatagramPacket(dnsFrame, dnsFrame.length, dNSServerIP, dNSServerPort);
 			    socket.send(dnsReqPacket);
 			    response = new byte[1024];

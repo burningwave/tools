@@ -116,33 +116,44 @@ public class TwoPassCapturer extends Capturer {
 	/**
 	 * Captures the dependencies of an application in two passes: the first one as
 	 * {@link Capturer#capture(String, String[], Collection, TriConsumer, boolean, Long)} does, the second one in a new
-	 * JVM, see the description of the class. The second pass reads and writes the folder returned by
-	 * {@link Capturer.Result#getStore()}, so this method is meant to be called through
-	 * {@link #captureAndStore(String, String[], Collection, String, boolean, Long)}. If the main class must not be
-	 * included, its class files are removed from the store at the end.
+	 * JVM, see the description of the class. The second pass reads and writes the folder where the dependencies are
+	 * stored, see {@link Capturer.Result#getStore()}, so it runs only when the capture is started by
+	 * {@link #captureAndStore(String, String[], Collection, String, boolean, Long)}: in that case, if the main class
+	 * must not be included, its class files are also removed from that folder at the end. Called directly, this method
+	 * runs only the first pass, and the result, whose classes and resources are read from that folder, has none.
 	 *
 	 * @param mainClassName the name of the class whose {@code main} method starts the application
-	 * @param mainMethodAruments the arguments of the {@code main} method
+	 * @param mainMethodArguments the arguments of the {@code main} method
 	 * @param baseClassPaths the class paths from which the classes and the resources are loaded
 	 * @param resourceConsumer the consumer of each class and resource found, which receives its absolute path, its path
 	 * relative to its class path and its content
 	 * @param includeMainClass {@code true} to include the main class among the classes found
 	 * @param continueToCaptureAfterSimulatorClassEndExecutionFor the time, in milliseconds, for which each pass goes on
 	 * after the {@code main} method ends, or {@code null}
-	 * @return the result, whose classes and resources are read from the store
+	 * @return the result, whose classes and resources are read from the folder where the dependencies are stored
 	 */
 	@Override
-	public Result capture(String mainClassName, String[] mainMethodAruments, Collection<String> baseClassPaths,
+	public Result capture(String mainClassName, String[] mainMethodArguments, Collection<String> baseClassPaths,
 			TriConsumer<String, String, ByteBuffer> resourceConsumer, boolean includeMainClass,
 			Long continueToCaptureAfterSimulatorClassEndExecutionFor) {
-		return capture(mainClassName, mainMethodAruments, baseClassPaths, resourceConsumer, includeMainClass,
-				continueToCaptureAfterSimulatorClassEndExecutionFor, true);
+		return capture(mainClassName, mainMethodArguments, baseClassPaths, resourceConsumer, includeMainClass,
+				continueToCaptureAfterSimulatorClassEndExecutionFor, null, true);
 	}
 
-	private Result capture(String mainClassName, String[] mainMethodAruments, Collection<String> baseClassPaths,
+	@Override
+	Result capture(String mainClassName, String[] mainMethodArguments, Collection<String> baseClassPaths,
 			TriConsumer<String, String, ByteBuffer> resourceConsumer, boolean includeMainClass,
-			Long continueToCaptureAfterSimulatorClassEndExecutionFor, boolean recursive) {
+			Long continueToCaptureAfterSimulatorClassEndExecutionFor, String destinationPath) {
+		return capture(mainClassName, mainMethodArguments, baseClassPaths, resourceConsumer, includeMainClass,
+				continueToCaptureAfterSimulatorClassEndExecutionFor, destinationPath, true);
+	}
+
+	private Result capture(String mainClassName, String[] mainMethodArguments, Collection<String> baseClassPaths,
+			TriConsumer<String, String, ByteBuffer> resourceConsumer, boolean includeMainClass,
+			Long continueToCaptureAfterSimulatorClassEndExecutionFor, String destinationPath, boolean recursive) {
 		final Result result = new Result(javaClass -> true, fileSystemItem -> true);
+		final FileSystemItem store = destinationPath != null ? FileSystemItem.ofPath(destinationPath) : null;
+		result.store = store;
 		result.findingTask = BackgroundExecutor.createTask(task -> {
 			try (Sniffer resourceSniffer = new Sniffer(null).init(!recursive, baseClassPaths, result.javaClassFilter,
 					result.resourceFilter, resourceConsumer)) {
@@ -150,7 +161,8 @@ public class TwoPassCapturer extends Capturer {
 						? () -> Class.forName(mainClassName, false, resourceSniffer)
 						: () -> Class.forName(mainClassName);
 				try {
-					mainClassSupplier.get().getMethod("main", String[].class).invoke(null, (Object) mainMethodAruments);
+					mainClassSupplier.get().getMethod("main", String[].class).invoke(null,
+							(Object) mainMethodArguments);
 					if (continueToCaptureAfterSimulatorClassEndExecutionFor != null
 							&& continueToCaptureAfterSimulatorClassEndExecutionFor > 0) {
 						Thread.sleep(continueToCaptureAfterSimulatorClassEndExecutionFor);
@@ -160,19 +172,18 @@ public class TwoPassCapturer extends Capturer {
 					Driver.throwException(exc);
 				}
 			}
-			if (recursive) {
+			if (recursive && store != null) {
 				try {
-					launchExternalCapturer(mainClassName, mainMethodAruments, result.getStore().getAbsolutePath(),
+					launchExternalCapturer(mainClassName, mainMethodArguments, store.getAbsolutePath(),
 							baseClassPaths, includeMainClass, continueToCaptureAfterSimulatorClassEndExecutionFor);
 				} catch (IOException | InterruptedException exc) {
 					Driver.throwException(exc);
 				}
 			}
-			if (recursive && !includeMainClass) {
+			if (recursive && store != null && !includeMainClass) {
 				JavaClass mainJavaClass = result.getJavaClass(javaClass -> javaClass.getName().equals(mainClassName));
 				Collection<FileSystemItem> mainJavaClassesFiles = result.getResources(
 						fileSystemItem -> fileSystemItem.getAbsolutePath().endsWith(mainJavaClass.getPath()));
-				FileSystemItem store = result.getStore();
 				for (FileSystemItem fileSystemItem : mainJavaClassesFiles) {
 					FileSystemHelper.delete(fileSystemItem.getAbsolutePath());
 					fileSystemItem = fileSystemItem.getParent();
@@ -191,17 +202,14 @@ public class TwoPassCapturer extends Capturer {
 		return result;
 	}
 
-	private Result captureAndStore(String mainClassName, String[] mainMethodAruments, Collection<String> baseClassPaths,
-			String destinationPath, boolean includeMainClass, Long continueToCaptureAfterSimulatorClassEndExecutionFor,
-			boolean recursive) {
-		Result dependencies = capture(mainClassName, mainMethodAruments, baseClassPaths,
-				getStoreFunction(destinationPath), includeMainClass,
-				continueToCaptureAfterSimulatorClassEndExecutionFor, recursive);
-		dependencies.store = FileSystemItem.ofPath(destinationPath);
-		return dependencies;
+	private Result captureAndStore(String mainClassName, String[] mainMethodArguments,
+			Collection<String> baseClassPaths, String destinationPath, boolean includeMainClass,
+			Long continueToCaptureAfterSimulatorClassEndExecutionFor, boolean recursive) {
+		return capture(mainClassName, mainMethodArguments, baseClassPaths, getStoreFunction(destinationPath),
+				includeMainClass, continueToCaptureAfterSimulatorClassEndExecutionFor, destinationPath, recursive);
 	}
 
-	private void launchExternalCapturer(String mainClassName, String[] mainMethodAruments, String destinationPath,
+	private void launchExternalCapturer(String mainClassName, String[] mainMethodArguments, String destinationPath,
 			Collection<String> baseClassPaths, boolean includeMainClass,
 			Long continueToCaptureAfterSimulatorClassEndExecutionFor) throws IOException, InterruptedException {
 		// Excluding Burningwave from next process classpath
@@ -230,16 +238,16 @@ public class TwoPassCapturer extends Capturer {
 			}
 		}
 		ProcessBuilder processBuilder = System.getProperty("os.name").toLowerCase().contains("windows")
-				? getProcessBuilderForWindows(classPaths, classPathsToBeScanned, mainClassName, mainMethodAruments,
+				? getProcessBuilderForWindows(classPaths, classPathsToBeScanned, mainClassName, mainMethodArguments,
 						destinationPath, includeMainClass, continueToCaptureAfterSimulatorClassEndExecutionFor)
-				: getProcessBuilderForUnix(classPaths, classPathsToBeScanned, mainClassName, mainMethodAruments,
+				: getProcessBuilderForUnix(classPaths, classPathsToBeScanned, mainClassName, mainMethodArguments,
 						destinationPath, includeMainClass, continueToCaptureAfterSimulatorClassEndExecutionFor);
 		Process process = processBuilder.start();
 		process.waitFor();
 	}
 
 	private ProcessBuilder getProcessBuilderForWindows(Collection<String> classPaths,
-			Collection<String> classPathsToBeScanned, String mainClassName, String[] mainMethodAruments,
+			Collection<String> classPathsToBeScanned, String mainClassName, String[] mainMethodArguments,
 			String destinationPath, boolean includeMainClass, Long continueToCaptureAfterSimulatorClassEndExecutionFor)
 			throws IOException {
 		String javaExecutablePath = System.getProperty("java.home") + "/bin/java";
@@ -259,14 +267,14 @@ public class TwoPassCapturer extends Capturer {
 		command.add("\"" + destinationPath + "\"");
 		command.add(Boolean.valueOf(includeMainClass).toString());
 		command.add(continueToCaptureAfterSimulatorClassEndExecutionFor.toString());
-		command.addAll(Arrays.asList(mainMethodAruments));
+		command.addAll(Arrays.asList(mainMethodArguments));
 		ProcessBuilder processBuilder = new ProcessBuilder(command);
 
 		return processBuilder.inheritIO();
 	}
 
 	private ProcessBuilder getProcessBuilderForUnix(Collection<String> classPaths,
-			Collection<String> classPathsToBeScanned, String mainClassName, String[] mainMethodAruments,
+			Collection<String> classPathsToBeScanned, String mainClassName, String[] mainMethodArguments,
 			String destinationPath, boolean includeMainClass, Long continueToCaptureAfterSimulatorClassEndExecutionFor)
 			throws IOException {
 		List<String> command = new LinkedList<>();
@@ -284,7 +292,7 @@ public class TwoPassCapturer extends Capturer {
 		command.add(destinationPath);
 		command.add(Boolean.valueOf(includeMainClass).toString());
 		command.add(continueToCaptureAfterSimulatorClassEndExecutionFor.toString());
-		command.addAll(Arrays.asList(mainMethodAruments));
+		command.addAll(Arrays.asList(mainMethodArguments));
 		ProcessBuilder processBuilder = new ProcessBuilder(command);
 
 		return processBuilder.inheritIO();
@@ -337,7 +345,12 @@ public class TwoPassCapturer extends Capturer {
 		}
 	}
 
-	private static class Result extends Capturer.Result {
+	/**
+	 * The result of a two-pass capture, whose classes and resources are read from the folder where the dependencies are
+	 * stored, see {@link #getStore()}: while the capture goes on they are read again at each request, after its end
+	 * they are read once and then kept. Without that folder, the result has no classes and no resources.
+	 */
+	public static class Result extends Capturer.Result {
 		Function<JavaClass, Boolean> javaClassFilter;
 		Function<FileSystemItem, Boolean> resourceFilter;
 
@@ -348,6 +361,12 @@ public class TwoPassCapturer extends Capturer {
 			this.resources = null;
 		}
 
+		/**
+		 * Returns the classes in the folder where the dependencies are stored, see
+		 * {@link #loadResourcesAndJavaClasses()}.
+		 *
+		 * @return the classes
+		 */
 		@Override
 		public Collection<JavaClass> getJavaClasses() {
 			if (javaClasses != null) {
@@ -357,6 +376,12 @@ public class TwoPassCapturer extends Capturer {
 			}
 		}
 
+		/**
+		 * Returns the files in the folder where the dependencies are stored, the class files included, see
+		 * {@link #loadResourcesAndJavaClasses()}.
+		 *
+		 * @return the files
+		 */
 		@Override
 		public Collection<FileSystemItem> getResources() {
 			if (resources != null) {
@@ -366,6 +391,13 @@ public class TwoPassCapturer extends Capturer {
 			}
 		}
 
+		/**
+		 * Reads the files and the classes in the folder where the dependencies are stored. After the end of the
+		 * capture, the first call also keeps them, so that {@link #getResources()} and {@link #getJavaClasses()} no
+		 * longer read the folder.
+		 *
+		 * @return the files, as key, and the classes, as value, both empty if there is no folder
+		 */
 		public Map.Entry<Collection<FileSystemItem>, Collection<JavaClass>> loadResourcesAndJavaClasses() {
 			Map.Entry<Collection<FileSystemItem>, Collection<JavaClass>> itemsFound = null;
 			if (this.findingTask.hasFinished()) {
@@ -388,6 +420,10 @@ public class TwoPassCapturer extends Capturer {
 			Collection<JavaClass> javaClasses = ConcurrentHashMap.newKeySet();
 			Map.Entry<Collection<FileSystemItem>, Collection<JavaClass>> itemsFound = new AbstractMap.SimpleEntry<>(
 					resources, javaClasses);
+			FileSystemItem store = this.store;
+			if (store == null) {
+				return itemsFound;
+			}
 			for (FileSystemItem fileSystemItem : store.refresh().findInAllChildren(
 					FileSystemItem.Criteria.forAllFileThat(fileSystemItem -> resourceFilter.apply(fileSystemItem)))) {
 				resources.add(fileSystemItem);

@@ -59,7 +59,8 @@ public class MappedHostResolver implements HostResolver {
 	/**
 	 * Creates a resolver whose map is built from the entries returned by the given suppliers, as in a YAML
 	 * configuration: each entry has the key {@code ip}, with an IP address, and the key {@code hostnames}, with the
-	 * host names mapped to it.
+	 * host names mapped to it. If an IP address is not valid, this constructor throws an
+	 * {@link IllegalArgumentException}.
 	 *
 	 * @param hostAliasesYAMLFormatSuppliers the suppliers of the entries
 	 */
@@ -78,7 +79,7 @@ public class MappedHostResolver implements HostResolver {
 		Map<String, String> hostAliases = new LinkedHashMap<>();
 		for (Supplier<List<Map<String, Object>>> hostAliasesYAMLFormatSupplier : hostAliasesYAMLFormatSuppliers) {
 			for (Map<String, Object> addressesForIp : hostAliasesYAMLFormatSupplier.get()) {
-				String iPAddress = (String)addressesForIp.get("ip");
+				String iPAddress = checkIPAddress((String)addressesForIp.get("ip"));
 				Collection<String> hostNames = (Collection<String>)addressesForIp.get("hostnames");
 				for (String hostName : hostNames) {
 					hostAliases.put(hostName, iPAddress);
@@ -89,13 +90,22 @@ public class MappedHostResolver implements HostResolver {
 	}
 
 	/**
-	 * Creates a resolver with a copy of a map from host names to IP addresses.
+	 * Creates a resolver with a copy of a map from host names to IP addresses. If an IP address is not valid, this
+	 * constructor throws an {@link IllegalArgumentException}.
 	 *
 	 * @param hostAliases the map
 	 */
 	public MappedHostResolver(Map<String, String> hostAliases) {
 		this.hostAliases = new LinkedHashMap<>(hostAliases);
+		this.hostAliases.values().forEach(MappedHostResolver::checkIPAddress);
     }
+
+	private static String checkIPAddress(String iPAddress) {
+		if (iPAddress == null || IPAddressUtil.INSTANCE.textToNumericFormat(iPAddress) == null) {
+			throw new IllegalArgumentException("IP address [" + iPAddress + "] is not valid");
+		}
+		return iPAddress;
+	}
 
 
 	/**
@@ -139,13 +149,15 @@ public class MappedHostResolver implements HostResolver {
 	}
 
 	/**
-	 * Maps a host name to an IP address.
+	 * Maps a host name to an IP address. If the IP address is not valid, this method throws an
+	 * {@link IllegalArgumentException}.
 	 *
 	 * @param hostname the host name
 	 * @param iP the IP address
 	 * @return this resolver
 	 */
 	public synchronized MappedHostResolver putHost(String hostname, String iP) {
+		checkIPAddress(iP);
 		Map<String, String> hostAliases = new LinkedHashMap<>(this.hostAliases);
 		hostAliases.put(hostname, iP);
 		this.hostAliases = hostAliases;

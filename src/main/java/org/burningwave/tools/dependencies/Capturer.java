@@ -133,12 +133,13 @@ public class Capturer implements Component {
 	 * that loads the classes and the resources from the base class paths, runs its {@code main} method and records each
 	 * class and each resource that the application requests, passing its content to a consumer. After the {@code main}
 	 * method ends, the capture can go on for a given time, for the classes and the resources that other threads request
-	 * later. At the end it writes, in the folder returned by {@link Result#getStore()}, a script that runs the
-	 * application: since only {@link #captureAndStore(String, String[], Collection, String, boolean, Long)} sets that
-	 * folder, this method is meant to be called through it.
+	 * later. When the capture is started by
+	 * {@link #captureAndStore(String, String[], Collection, String, boolean, Long)}, at the end it also writes, in the
+	 * folder where the dependencies are stored, see {@link Result#getStore()}, a script that runs the application;
+	 * called directly, this method has no such folder and writes no script.
 	 *
 	 * @param mainClassName the name of the class whose {@code main} method starts the application
-	 * @param mainMethodAruments the arguments of the {@code main} method
+	 * @param mainMethodArguments the arguments of the {@code main} method
 	 * @param baseClassPaths the class paths from which the classes and the resources are loaded
 	 * @param resourceConsumer the consumer of each class and resource found, which receives its absolute path, its path
 	 * relative to its class path and its content
@@ -147,11 +148,20 @@ public class Capturer implements Component {
 	 * on after the {@code main} method ends, or {@code null}
 	 * @return the result, which is filled while the capture goes on
 	 */
-	@SuppressWarnings("resource")
-	public Result capture(String mainClassName, String[] mainMethodAruments, Collection<String> baseClassPaths,
+	public Result capture(String mainClassName, String[] mainMethodArguments, Collection<String> baseClassPaths,
 			TriConsumer<String, String, ByteBuffer> resourceConsumer, boolean includeMainClass,
 			Long continueToCaptureAfterSimulatorClassEndExecutionFor) {
+		return capture(mainClassName, mainMethodArguments, baseClassPaths, resourceConsumer, includeMainClass,
+				continueToCaptureAfterSimulatorClassEndExecutionFor, null);
+	}
+
+	@SuppressWarnings("resource")
+	Result capture(String mainClassName, String[] mainMethodArguments, Collection<String> baseClassPaths,
+			TriConsumer<String, String, ByteBuffer> resourceConsumer, boolean includeMainClass,
+			Long continueToCaptureAfterSimulatorClassEndExecutionFor, String destinationPath) {
 		final Result result = new Result();
+		final FileSystemItem store = destinationPath != null ? FileSystemItem.ofPath(destinationPath) : null;
+		result.store = store;
 		Function<JavaClass, Boolean> javaClassAdder = includeMainClass ? (javaClass) -> {
 			result.put(javaClass);
 			return true;
@@ -171,7 +181,7 @@ public class Capturer implements Component {
 					}, resourceConsumer)) {
 				try {
 					cls = Class.forName(mainClassName, false, resourceSniffer);
-					cls.getMethod("main", String[].class).invoke(null, (Object) mainMethodAruments);
+					cls.getMethod("main", String[].class).invoke(null, (Object) mainMethodArguments);
 					if (continueToCaptureAfterSimulatorClassEndExecutionFor != null
 							&& continueToCaptureAfterSimulatorClassEndExecutionFor > 0) {
 						Thread.sleep(continueToCaptureAfterSimulatorClassEndExecutionFor);
@@ -179,8 +189,10 @@ public class Capturer implements Component {
 				} catch (Throwable exc) {
 					Driver.throwException(exc);
 				} finally {
-					createExecutor(result.getStore().getAbsolutePath(), mainClassName, mainMethodAruments,
-							UUID.randomUUID().toString());
+					if (store != null) {
+						createExecutor(store.getAbsolutePath(), mainClassName, mainMethodArguments,
+								UUID.randomUUID().toString());
+					}
 				}
 			}
 		}).submit();
@@ -216,7 +228,7 @@ public class Capturer implements Component {
 	 * the other systems, that runs the application with the stored dependencies.
 	 *
 	 * @param mainClassName the name of the class whose {@code main} method starts the application
-	 * @param mainMethodAruments the arguments of the {@code main} method
+	 * @param mainMethodArguments the arguments of the {@code main} method
 	 * @param baseClassPaths the class paths from which the classes and the resources are loaded
 	 * @param destinationPath the folder where the dependencies are stored
 	 * @param includeMainClass {@code true} to include the main class among the classes found
@@ -224,14 +236,11 @@ public class Capturer implements Component {
 	 * on after the {@code main} method ends, or {@code null}
 	 * @return the result, whose store is the folder
 	 */
-	public Result captureAndStore(String mainClassName, String[] mainMethodAruments, Collection<String> baseClassPaths,
+	public Result captureAndStore(String mainClassName, String[] mainMethodArguments, Collection<String> baseClassPaths,
 			String destinationPath, boolean includeMainClass,
 			Long continueToCaptureAfterSimulatorClassEndExecutionFor) {
-		Result dependencies = capture(mainClassName, mainMethodAruments, baseClassPaths,
-				getStoreFunction(destinationPath), includeMainClass,
-				continueToCaptureAfterSimulatorClassEndExecutionFor);
-		dependencies.store = FileSystemItem.ofPath(destinationPath);
-		return dependencies;
+		return capture(mainClassName, mainMethodArguments, baseClassPaths, getStoreFunction(destinationPath),
+				includeMainClass, continueToCaptureAfterSimulatorClassEndExecutionFor, destinationPath);
 	}
 
 	TriConsumer<String, String, ByteBuffer> getStoreFunction(String destinationPath) {
@@ -275,16 +284,16 @@ public class Capturer implements Component {
 		return path.substring(temp.lastIndexOf("["));
 	}
 
-	void createExecutor(String destinationPath, String mainClassName, String[] mainMethodAruments,
+	void createExecutor(String destinationPath, String mainClassName, String[] mainMethodArguments,
 			String executorSuffix) {
 		if (System.getProperty("os.name").toLowerCase().contains("windows")) {
-			createWindowsExecutor(destinationPath, mainClassName, mainMethodAruments, executorSuffix);
+			createWindowsExecutor(destinationPath, mainClassName, mainMethodArguments, executorSuffix);
 		} else {
-			createUnixExecutor(destinationPath, mainClassName, mainMethodAruments, executorSuffix);
+			createUnixExecutor(destinationPath, mainClassName, mainMethodArguments, executorSuffix);
 		}
 	}
 
-	void createWindowsExecutor(String destinationPath, String mainClassName, String[] mainMethodAruments,
+	void createWindowsExecutor(String destinationPath, String mainClassName, String[] mainMethodArguments,
 			String executorSuffix) {
 		try {
 			Set<String> classPathSet = FileSystemItem.ofPath(destinationPath).refresh()
@@ -295,9 +304,9 @@ public class Capturer implements Component {
 					+ FileSystemItem.ofPath(System.getProperty("java.home")).getAbsolutePath()
 					+ "/bin/java\" -classpath \"" + String.join(File.pathSeparator, classPathSet)
 					+ "\" " + mainClassName
-					+ (mainMethodAruments.length > 0
+					+ (mainMethodArguments.length > 0
 							? " " + String.join(" ",
-									toDoubleQuotedStringsForStringsThatContainEmptySpace(mainMethodAruments))
+									toDoubleQuotedStringsForStringsThatContainEmptySpace(mainMethodArguments))
 							: "");
 			Files.write(java.nio.file.Paths.get(destinationPath + "/executor-" + executorSuffix + ".cmd"),
 					externalExecutorForWindows.getBytes());
@@ -306,7 +315,7 @@ public class Capturer implements Component {
 		}
 	}
 
-	void createUnixExecutor(String destinationPath, String mainClassName, String[] mainMethodAruments,
+	void createUnixExecutor(String destinationPath, String mainClassName, String[] mainMethodArguments,
 			String executorSuffix) {
 		try {
 			Set<String> classPathSet = FileSystemItem.ofPath(destinationPath).refresh()
@@ -315,9 +324,9 @@ public class Capturer implements Component {
 			String externalExecutorForUnix = FileSystemItem.ofPath(System.getProperty("java.home")).getAbsolutePath()
 					+ "/bin/java -classpath " + String.join(File.pathSeparator, classPathSet) + " "
 					+ mainClassName
-					+ (mainMethodAruments.length > 0
+					+ (mainMethodArguments.length > 0
 							? " " + String.join(" ",
-									toDoubleQuotedStringsForStringsThatContainEmptySpace(mainMethodAruments))
+									toDoubleQuotedStringsForStringsThatContainEmptySpace(mainMethodArguments))
 							: "");
 			Files.write(java.nio.file.Paths.get(destinationPath + "/executor-" + executorSuffix + ".sh"),
 					externalExecutorForUnix.getBytes());

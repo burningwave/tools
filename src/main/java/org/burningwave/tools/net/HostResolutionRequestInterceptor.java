@@ -29,6 +29,8 @@
 package org.burningwave.tools.net;
 
 import static org.burningwave.core.assembler.StaticComponentContainer.Fields;
+import static org.burningwave.core.assembler.StaticComponentContainer.GlobalProperties;
+import static org.burningwave.core.assembler.StaticComponentContainer.IterableObjectHelper;
 import static org.burningwave.core.assembler.StaticComponentContainer.Methods;
 import static org.burningwave.core.assembler.StaticComponentContainer.Strings;
 
@@ -40,12 +42,15 @@ import java.net.UnknownHostException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 
 import org.burningwave.core.classes.FieldCriteria;
+import org.burningwave.core.iterable.IterableObjectHelper.ResolveConfig;
 
 /**
  * Intercepts the requests that the JVM makes, through {@link InetAddress}, to resolve host names and IP addresses, and
@@ -64,6 +69,42 @@ import org.burningwave.core.classes.FieldCriteria;
  * resolution of the JVM available in the chain.
  */
 public class HostResolutionRequestInterceptor {
+
+	/**
+	 * The configuration of the interceptor.
+	 */
+	public static abstract class Configuration {
+
+		/**
+		 * The keys of the configuration properties of the interceptor.
+		 */
+		public static abstract class Key {
+
+			static final String INSTALL_DEFAULT_TIMEOUT = "host-resolution-request-interceptor.install.default-timeout";
+			static final String INSTALL_DEFAULT_SLEEPING_TIME = "host-resolution-request-interceptor.install.default-sleeping-time";
+
+			private Key() {}
+
+		}
+
+		/**
+		 * The default values of the configuration properties of the interceptor.
+		 */
+		public final static Map<String, Object> DEFAULT_VALUES;
+
+		static {
+			Map<String, Object> defaultValues = new HashMap<>();
+
+			defaultValues.put(Key.INSTALL_DEFAULT_TIMEOUT, "-1");
+			defaultValues.put(Key.INSTALL_DEFAULT_SLEEPING_TIME, "250");
+
+			DEFAULT_VALUES = Collections.unmodifiableMap(defaultValues);
+		}
+
+		private Configuration() {}
+
+	}
+
 	/**
 	 * The instance of this class.
 	 */
@@ -102,13 +143,20 @@ public class HostResolutionRequestInterceptor {
 
 	/**
 	 * Installs a chain of resolvers, as {@link #install(long, long, HostResolver...)} does, waiting for a
-	 * {@link MappedHostResolver} without a time limit and checking it every 250 milliseconds.
+	 * {@link MappedHostResolver} for the time, in milliseconds, set by the property
+	 * {@code host-resolution-request-interceptor.install.default-timeout}, by default -1, that is without a time limit,
+	 * and checking it at the interval, in milliseconds, set by the property
+	 * {@code host-resolution-request-interceptor.install.default-sleeping-time}, by default 250.
 	 *
 	 * @param resolvers the resolvers, in the order in which they are queried
 	 * @return this interceptor
 	 */
 	public HostResolutionRequestInterceptor install(HostResolver... resolvers) {
-		return install(-1, 250, resolvers);
+		return install(
+			getLongConfigValue(Configuration.Key.INSTALL_DEFAULT_TIMEOUT),
+			getLongConfigValue(Configuration.Key.INSTALL_DEFAULT_SLEEPING_TIME),
+			resolvers
+		);
 	}
 
 	/**
@@ -185,6 +233,16 @@ public class HostResolutionRequestInterceptor {
 			resolverList.add(resolvers[index]);
 		}
 		return resolverList;
+	}
+
+	private long getLongConfigValue(String key) {
+		return Long.valueOf(
+			IterableObjectHelper.resolveStringValue(
+				ResolveConfig.forNamedKey(key)
+				.on(GlobalProperties)
+				.withDefaultValues(Configuration.DEFAULT_VALUES)
+			)
+		);
 	}
 
 	private List<Object> buildProxies() {
