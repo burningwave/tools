@@ -279,9 +279,11 @@ public class Capturer implements Component {
 	}
 
 	private String getReducedPath(String path) {
-		String temp = path.substring(0, path.lastIndexOf("["));
-		temp = temp.substring(0, temp.lastIndexOf("["));
-		return path.substring(temp.lastIndexOf("["));
+		int beginIndex = path.length();
+		for (int levels = 0; levels < 3 && beginIndex > 0; levels++) {
+			beginIndex = path.lastIndexOf("[", beginIndex - 1);
+		}
+		return beginIndex > 0 ? path.substring(beginIndex) : path;
 	}
 
 	void createExecutor(String destinationPath, String mainClassName, String[] mainMethodArguments,
