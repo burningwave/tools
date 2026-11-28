@@ -32,17 +32,17 @@ public class HostsResolverServiceTest extends BaseTest {
 			Map<String, Object> hostNamesForIp = new LinkedHashMap<>();
 			hostAliases.add(hostNamesForIp);
 			hostNamesForIp.put("ip", "123.123.123.123");
-			hostNamesForIp.put("hostnames", Arrays.asList("hello.world.one", "hello.world.two"));
+			hostNamesForIp.put("hostnames", Arrays.asList("hello.world.one.invalid", "hello.world.two.invalid"));
 			HostResolutionRequestInterceptor.INSTANCE.install(
 				new DNSClientHostResolver("208.67.222.222", 53),
 				new MappedHostResolver(() -> hostAliases),
 				DefaultHostResolver.INSTANCE
 			);
 
-			InetAddress inetAddress = InetAddress.getByName("hello.world.one");
+			InetAddress inetAddress = InetAddress.getByName("hello.world.one.invalid");
 			assertNotNull(inetAddress);
 			assertTrue("123.123.123.123".equals(inetAddress.getHostAddress()));
-			inetAddress = InetAddress.getByName("hello.world.two");
+			inetAddress = InetAddress.getByName("hello.world.two.invalid");
 			assertNotNull(inetAddress);
 			assertTrue("123.123.123.123".equals(inetAddress.getHostAddress()));
 			inetAddress = InetAddress.getByName("localhost");
@@ -68,7 +68,7 @@ public class HostsResolverServiceTest extends BaseTest {
 		});
 		testDoesThrow(
 			() -> {
-				InetAddress.getByName("hello.world.one");
+				InetAddress.getByName("hello.world.one.invalid");
 			},
 			UnknownHostException.class
 		);
@@ -82,15 +82,15 @@ public class HostsResolverServiceTest extends BaseTest {
 			Map<String, Object> hostNamesForIp = new LinkedHashMap<>();
 			hostAliases.add(hostNamesForIp);
 			hostNamesForIp.put("ip", "123.123.123.123");
-			hostNamesForIp.put("hostnames", Arrays.asList("hello.world.one", "hello.world.two"));
+			hostNamesForIp.put("hostnames", Arrays.asList("hello.world.one.invalid", "hello.world.two.invalid"));
 			HostResolutionRequestInterceptor.INSTANCE.install(
 				new MappedHostResolver(() -> hostAliases),
 				DefaultHostResolver.INSTANCE
 			);
-			InetAddress inetAddress = InetAddress.getByName("hello.world.one");
+			InetAddress inetAddress = InetAddress.getByName("hello.world.one.invalid");
 			assertNotNull(inetAddress);
 			assertTrue("123.123.123.123".equals(inetAddress.getHostAddress()));
-			inetAddress = InetAddress.getByName("hello.world.two");
+			inetAddress = InetAddress.getByName("hello.world.two.invalid");
 			assertNotNull(inetAddress);
 			assertTrue("123.123.123.123".equals(inetAddress.getHostAddress()));
 			inetAddress = InetAddress.getByName("localhost");
