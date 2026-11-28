@@ -8,9 +8,9 @@ Burningwave Tools [![Tweet](https://img.shields.io/twitter/url/http/shields.io.s
 [![Maven Central with version prefix filter](https://img.shields.io/maven-central/v/org.burningwave/tools/0)](https://maven-badges.herokuapp.com/maven-central/org.burningwave/tools/)
 [![GitHub](https://img.shields.io/github/license/burningwave/tools)](https://github.com/burningwave/tools/blob/master/LICENSE)
 
-[![Platforms](https://img.shields.io/badge/platforms-Windows%2C%20Mac%20OS%2C%20Linux-orange)](https://github.com/burningwave/tools/actions/runs/14547159555)
+[![Platforms](https://img.shields.io/badge/platforms-Windows%2C%20Mac%20OS%2C%20Linux-orange)](https://github.com/burningwave/tools/actions/runs/46116305935)
 
-[![Supported JVM](https://img.shields.io/badge/supported%20JVM-8%2C%209+%20(24)-blueviolet)](https://github.com/burningwave/tools/actions/runs/14547159555)
+[![Supported JVM](https://img.shields.io/badge/supported%20JVM-8%2C%209+%20(27)-blueviolet)](https://github.com/burningwave/tools/actions/runs/46116305935)
 
 [![Coveralls github branch](https://img.shields.io/coveralls/github/burningwave/tools/master)](https://coveralls.io/github/burningwave/tools)
 [![GitHub open issues](https://img.shields.io/github/issues/burningwave/tools)](https://github.com/burningwave/tools/issues)
@@ -35,7 +35,7 @@ To include Burningwave Tools in your projects simply use with **Apache Maven**:
 <dependency>
     <groupId>org.burningwave</groupId>
     <artifactId>tools</artifactId>
-    <version>0.27.2</version>
+    <version>0.28.0</version>
 </dependency>	
 ```
 <br/>
@@ -222,6 +222,48 @@ HostResolutionRequestInterceptor.INSTANCE.install(
     DefaultHostResolver.INSTANCE
 );
 ```
+
+<br/>
+
+## Configuring the waiting times
+
+The components for the host resolution read the following properties, here with their default values:
+
+```properties
+#Maximum time in milliseconds that a DNSClientHostResolver waits for the
+#response of the DNS server: when it expires, the request fails with a
+#java.net.SocketTimeoutException. With 0 it waits without a limit
+dns-client-host-resolver.default-timeout=10000
+#Maximum time in milliseconds that HostResolutionRequestInterceptor.install
+#waits for the first MappedHostResolver to be ready. With a negative value
+#it waits without a limit
+host-resolution-request-interceptor.install.default-timeout=-1
+#Interval in milliseconds between two checks of the MappedHostResolver
+#done by HostResolutionRequestInterceptor.install
+host-resolution-request-interceptor.install.default-sleeping-time=250
+```
+
+To change them, add to the base path of your class path a file named **burningwave.static.properties** that contains the properties to change and the property **`priority-of-this-configuration`** with a value greater than 1, which is the priority of the configuration file of Burningwave Tools:
+
+```properties
+priority-of-this-configuration=2
+dns-client-host-resolver.default-timeout=5000
+host-resolution-request-interceptor.install.default-timeout=30000
+```
+
+The waiting for the **`MappedHostResolver`** can also be set on each installation:
+
+```java
+//Waits at most 30 seconds for the MappedHostResolver, checking it every 100 milliseconds
+HostResolutionRequestInterceptor.INSTANCE.install(
+    30000,
+    100,
+    new MappedHostResolver(hostAliases),
+    DefaultHostResolver.INSTANCE
+);
+```
+
+For more information about the configuration file see the [documentation of Burningwave Core](https://github.com/burningwave/core#static-components-configuration-file).
 
 <br>
 
