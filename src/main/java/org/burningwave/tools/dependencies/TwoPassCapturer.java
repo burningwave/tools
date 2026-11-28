@@ -119,8 +119,9 @@ public class TwoPassCapturer extends Capturer {
 	 * JVM, see the description of the class. The second pass reads and writes the folder where the dependencies are
 	 * stored, see {@link Capturer.Result#getStore()}, so it runs only when the capture is started by
 	 * {@link #captureAndStore(String, String[], Collection, String, boolean, Long)}: in that case, if the main class
-	 * must not be included, its class files are also removed from that folder at the end. Called directly, this method
-	 * runs only the first pass, and the result, whose classes and resources are read from that folder, has none.
+	 * must not be included, its class files, if that folder contains any, are also removed from it at the end. Called
+	 * directly, this method runs only the first pass, and the result, whose classes and resources are read from that
+	 * folder, has none.
 	 *
 	 * @param mainClassName the name of the class whose {@code main} method starts the application
 	 * @param mainMethodArguments the arguments of the {@code main} method
@@ -181,9 +182,9 @@ public class TwoPassCapturer extends Capturer {
 				}
 			}
 			if (recursive && store != null && !includeMainClass) {
-				JavaClass mainJavaClass = result.getJavaClass(javaClass -> javaClass.getName().equals(mainClassName));
+				String mainJavaClassPath = mainClassName.replace(".", "/") + ".class";
 				Collection<FileSystemItem> mainJavaClassesFiles = result.getResources(
-						fileSystemItem -> fileSystemItem.getAbsolutePath().endsWith(mainJavaClass.getPath()));
+						fileSystemItem -> fileSystemItem.getAbsolutePath().endsWith(mainJavaClassPath));
 				for (FileSystemItem fileSystemItem : mainJavaClassesFiles) {
 					FileSystemHelper.delete(fileSystemItem.getAbsolutePath());
 					fileSystemItem = fileSystemItem.getParent();

@@ -1,7 +1,9 @@
 package org.burningwave.tools;
 
+import static org.burningwave.core.assembler.StaticComponentContainer.FileSystemHelper;
 import static org.burningwave.core.assembler.StaticComponentContainer.JVMInfo;
 import static org.burningwave.core.assembler.StaticComponentContainer.ManagedLoggerRepository;
+import static org.burningwave.core.assembler.StaticComponentContainer.Streams;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -64,6 +66,32 @@ public class TwoPassCapturerTest extends BaseTest {
 				true, 0L
 			);
 			result.waitForTaskEnding();
+			return result.getJavaClasses();
+		});
+	}
+
+	@Test
+	public void storeDependenciesExcludingAMainClassThatCannotBeStored() {
+		testNotEmpty(() -> {
+			ComponentSupplier componentSupplier = ComponentContainer.getInstance();
+			PathHelper pathHelper = componentSupplier.getPathHelper();
+			Collection<String> paths = pathHelper.getAllMainClassPaths();
+			if (JVMInfo.getVersion() > 8) {
+				paths.addAll(pathHelper.getPaths("dependencies-capturer.additional-resources-path"));
+			}
+			List<String> _paths = new ArrayList<>(paths);
+			Collections.sort(_paths);
+			String destinationPath = System.getProperty("user.home") + "/Desktop/bw-tests/TwoPassCapturer/testThree";
+			FileSystemHelper.delete(destinationPath);
+			Streams.store(destinationPath + "/[org.burningwave]/org/burningwave/tools", new byte[0]);
+			Result result = TwoPassCapturer.getInstance().captureAndStore(
+				"org.burningwave.tools.TwoPassCapturerTest",
+				new String[]{"\"" + System.getProperty("user.home") + "\""},
+				_paths,
+				destinationPath,
+				false, 0L
+			);
+			result.getFindingTask().join();
 			return result.getJavaClasses();
 		});
 	}
