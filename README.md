@@ -5,12 +5,12 @@ Burningwave Tools [![Tweet](https://img.shields.io/twitter/url/http/shields.io.s
 <img src="https://raw.githubusercontent.com/burningwave/burningwave.github.io/main/logo.png" alt="Burningwave-logo.png" height="180px" align="right"/>
 </a>
 
-[![Maven Central with version prefix filter](https://img.shields.io/maven-central/v/org.burningwave/tools/0)](https://maven-badges.herokuapp.com/maven-central/org.burningwave/tools/)
+[![Maven Central with version prefix filter](https://img.shields.io/maven-central/v/org.burningwave/tools/0)](https://central.sonatype.com/artifact/org.burningwave/tools)
 [![GitHub](https://img.shields.io/github/license/burningwave/tools)](https://github.com/burningwave/tools/blob/master/LICENSE)
 
-[![Platforms](https://img.shields.io/badge/platforms-Windows%2C%20Mac%20OS%2C%20Linux-orange)](https://github.com/burningwave/tools/actions/runs/46265099207)
+[![Platforms](https://img.shields.io/badge/platforms-Windows%2C%20Mac%20OS%2C%20Linux-orange)](https://github.com/burningwave/tools/actions/runs/46295572368)
 
-[![Supported JVM](https://img.shields.io/badge/supported%20JVM-8%2C%209+%20(27)-blueviolet)](https://github.com/burningwave/tools/actions/runs/46265099207)
+[![Supported JVM](https://img.shields.io/badge/supported%20JVM-8%2C%209+%20(27)-blueviolet)](https://github.com/burningwave/tools/actions/runs/46295572368)
 
 [![Coveralls github branch](https://img.shields.io/coveralls/github/burningwave/tools/master)](https://coveralls.io/github/burningwave/tools)
 [![GitHub open issues](https://img.shields.io/github/issues/burningwave/tools)](https://github.com/burningwave/tools/issues)
@@ -35,7 +35,7 @@ To include Burningwave Tools in your projects simply use with **Apache Maven**:
 <dependency>
     <groupId>org.burningwave</groupId>
     <artifactId>tools</artifactId>
-    <version>0.28.3</version>
+    <version>0.28.4</version>
 </dependency>	
 ```
 <br/>
